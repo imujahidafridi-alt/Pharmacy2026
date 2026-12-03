@@ -82,6 +82,8 @@ export const api = {
   getInvoice: (id: number | string): Promise<Invoice> => request<Invoice>(`/invoices/${id}`),
   returnInvoice: (invoiceId: number | string, reason: string, refundMode: 'CASH' | 'KHATA' = 'CASH') =>
     request('/pos/return', { method: 'POST', body: JSON.stringify({ invoice_id: invoiceId, reason, refund_mode: refundMode }) }),
+  cancelInvoice: (invoiceId: number | string, reason: string) =>
+    request('/pos/cancel', { method: 'POST', body: JSON.stringify({ invoice_id: invoiceId, reason }) }),
 
   // Parked Bills
   parkInvoice: (cartData: any) => request('/pos/park', { method: 'POST', body: JSON.stringify(cartData) }),

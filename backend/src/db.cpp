@@ -1185,9 +1185,10 @@ json Database::returnInvoice(int invoiceId, const std::string& reason, const std
         return {{"error", "Invoice not found"}};
     }
     json inv = invRes[0];
-    if (inv["status"] == "RETURNED") {
+    std::string currentStatus = inv.value("status", "COMPLETED");
+    if (currentStatus != "COMPLETED") {
         rollback();
-        return {{"error", "Invoice is already returned"}};
+        return {{"error", "Only a completed bill can be returned (current status: " + currentStatus + ")"}};
     }
 
     // 1. Restock items back into batches in exact base units
@@ -1238,6 +1239,78 @@ json Database::returnInvoice(int invoiceId, const std::string& reason, const std
 
     commit();
     return {{"success", true}, {"message", "Invoice successfully returned and stock replenished."}};
+}
+
+json Database::cancelInvoice(int invoiceId, const std::string& reason) {
+    std::lock_guard<std::mutex> lock(dbMutex);
+    beginTransaction();
+
+    json invRes = query("SELECT * FROM invoices WHERE id = " + std::to_string(invoiceId) + ";");
+    if (invRes.empty()) {
+        rollback();
+        return {{"error", "Bill not found"}};
+    }
+    json inv = invRes[0];
+    std::string status = inv.value("status", "COMPLETED");
+    if (status != "COMPLETED") {
+        rollback();
+        return {{"error", "Only a completed bill can be cancelled (current status: " + status + ")"}};
+    }
+    std::string reasonText = reason.empty() ? "Cancelled" : reason;
+    std::string invoiceNo = inv.value("invoice_number", "");
+    std::string dateStr = Utils::getCurrentDateTime();
+
+    // 1. Return every item to its original batch in base units
+    json items = query("SELECT * FROM invoice_items WHERE invoice_id = " + std::to_string(invoiceId) + ";");
+    for (const auto& item : items) {
+        int batchId = item.value("batch_id", 0);
+        int qty = item.value("quantity", 0);
+        int packSize = item.value("pack_size", 1);
+        std::string unitType = item.value("unit_type", "Unit");
+        int baseQty = (unitType == "Pack" && packSize > 1) ? qty * packSize : qty;
+        if (batchId > 0) {
+            execute("UPDATE batches SET quantity = quantity + " + std::to_string(baseQty) +
+                    " WHERE id = " + std::to_string(batchId) + ";");
+        }
+    }
+
+    // 2. Reverse the customer's khata entry if this was a credit sale
+    auto numberValue = [&](const char* key) -> double {
+        if (!inv.contains(key) || inv[key].is_null()) return 0.0;
+        return inv[key].get<double>();
+    };
+    int customerId = static_cast<int>(numberValue("customer_id"));
+    double total = numberValue("total_amount");
+    double paid = numberValue("paid_amount");
+    double unpaid = total - paid;
+    if (customerId > 0 && unpaid > 0.001) {
+        json cust = query("SELECT current_balance FROM customers WHERE id = " + std::to_string(customerId) + ";");
+        if (!cust.empty()) {
+            double newBalance = cust[0].value("current_balance", 0.0) - unpaid;
+            execute("UPDATE customers SET current_balance = " + std::to_string(newBalance) +
+                    " WHERE id = " + std::to_string(customerId) + ";");
+            std::string note = "Cancelled Invoice #" + invoiceNo;
+            execute("INSERT INTO customer_ledger (customer_id, date, transaction_type, reference_id, debit, credit, balance, notes) VALUES (" +
+                    std::to_string(customerId) + ", " + sqlQuote(dateStr) + ", 'CANCEL', " + std::to_string(invoiceId) +
+                    ", 0.0, " + std::to_string(unpaid) + ", " + std::to_string(newBalance) + ", " + sqlQuote(note) + ");");
+        }
+    }
+
+    // 3. Reverse cash that physically entered the drawer. Online sales never did.
+    std::string mode = inv.contains("payment_mode") && !inv["payment_mode"].is_null()
+        ? inv["payment_mode"].get<std::string>() : "CASH";
+    bool physicalCash = (mode == "CASH" || mode == "CREDIT" || mode == "KHATA");
+    if (physicalCash && paid > 0.001) {
+        int sid = currentSessionId();
+        std::string note = "Cancelled Invoice #" + invoiceNo + " — " + reasonText;
+        execute("INSERT INTO daybook (date, entry_type, amount, direction, reference_id, session_id, notes) VALUES (" +
+                sqlQuote(dateStr) + ", 'CANCEL_REFUND', " + std::to_string(paid) + ", 'OUT', " + std::to_string(invoiceId) +
+                ", " + (sid > 0 ? std::to_string(sid) : "NULL") + ", " + sqlQuote(note) + ");");
+    }
+
+    execute("UPDATE invoices SET status = 'CANCELLED' WHERE id = " + std::to_string(invoiceId) + ";");
+    commit();
+    return {{"success", true}, {"message", "Bill cancelled. Stock, cash and khata were reversed."}};
 }
 
 // ---------------- PARKED INVOICES ----------------

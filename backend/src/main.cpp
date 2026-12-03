@@ -304,6 +304,18 @@ int main(int argc, char* argv[]) {
         }
     });
 
+    svr.Post("/api/pos/cancel", [&db](const httplib::Request& req, httplib::Response& res) {
+        try {
+            json body = json::parse(req.body);
+            json result = db.cancelInvoice(body.value("invoice_id", 0), body.value("reason", "Cancelled by user"));
+            if (result.contains("error")) res.status = 400;
+            res.set_content(result.dump(), "application/json");
+        } catch (const std::exception& e) {
+            res.status = 400;
+            res.set_content(json({{"error", e.what()}}).dump(), "application/json");
+        }
+    });
+
     // Parked Bills
     svr.Post("/api/pos/park", [&db](const httplib::Request& req, httplib::Response& res) {
         try {

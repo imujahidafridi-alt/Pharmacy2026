@@ -15,6 +15,7 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
   const toast = useToast();
   const { formatCurrency, refreshStats } = useApp();
 
+  const [mode, setMode] = useState<'RETURN' | 'CANCEL'>('RETURN');
   const [invoiceSearch, setInvoiceSearch] = useState('');
   const [recentInvoices, setRecentInvoices] = useState<Invoice[]>([]);
   const [foundInvoice, setFoundInvoice] = useState<Invoice | null>(null);
@@ -39,6 +40,7 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
   // Load recent invoices when modal opens
   useEffect(() => {
     if (isOpen) {
+      setMode('RETURN');
       setInvoiceSearch('');
       setFoundInvoice(null);
       setReturnReason('Customer Change of Mind / Unused');
@@ -100,12 +102,35 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
   const daysOld = foundInvoice ? getDaysElapsed(foundInvoice.date) : 0;
   const isWithin3Days = daysOld <= 3;
 
+  const canProcess = foundInvoice?.status === 'COMPLETED';
+
+  const handleExecuteCancel = async () => {
+    if (!foundInvoice || !foundInvoice.id || !canProcess) return;
+    const confirmed = window.confirm(
+      `Cancel bill #${foundInvoice.invoice_number}?\n\nAll items will go back to stock, any cash taken out will be returned to the drawer, and any khata balance added by this bill will be removed. This cannot be undone.`
+    );
+    if (!confirmed) return;
+
+    setSubmitting(true);
+    try {
+      await api.cancelInvoice(foundInvoice.id, returnReason);
+      toast.success(`Bill #${foundInvoice.invoice_number} cancelled and fully reversed.`);
+      refreshStats();
+      setFoundInvoice(null);
+      setInvoiceSearch('');
+    } catch (err: any) {
+      toast.error(err.message || 'Could not cancel bill');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   // Process Return & Restock
   const handleExecuteReturn = async () => {
     if (!foundInvoice || !foundInvoice.id) return;
 
-    if (foundInvoice.status === 'RETURNED') {
-      toast.warning('This invoice has already been returned!');
+    if (!canProcess) {
+      toast.warning('Only a completed bill can be returned.');
       return;
     }
 
@@ -148,11 +173,23 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
         isOpen={isOpen}
         onClose={onClose}
         title={
-          <div className="d-flex align-items-center gap-2">
-            <span>🔄 Sales Return &amp; Wapsi</span>
-            <span className="badge bg-secondary-subtle text-secondary" style={{ fontSize: '10.5px' }}>
-              Barcode Scanner / Bill Lookup
-            </span>
+          <div className="d-flex flex-column gap-2">
+            <div className="d-flex align-items-center gap-2">
+              <span>{mode === 'RETURN' ? '🔄 Sales Return & Wapsi' : '🚫 Cancel Bill'}</span>
+              <span className="badge bg-secondary-subtle text-secondary" style={{ fontSize: '10.5px' }}>
+                Bill Lookup
+              </span>
+            </div>
+            <div className="btn-group btn-group-sm" role="group" aria-label="Action type">
+              <button type="button" className={`btn ${mode === 'RETURN' ? 'btn-primary' : 'btn-outline-secondary'}`}
+                onClick={() => { setMode('RETURN'); setReturnReason('Customer Change of Mind / Unused'); }}>
+                Return items
+              </button>
+              <button type="button" className={`btn ${mode === 'CANCEL' ? 'btn-danger' : 'btn-outline-secondary'}`}
+                onClick={() => { setMode('CANCEL'); setReturnReason('Bill entered by mistake'); }}>
+                Cancel whole bill
+              </button>
+            </div>
           </div>
         }
         maxWidth="700px"
@@ -171,11 +208,11 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
               <button
                 type="button"
                 className="btn btn-sm text-white fw-bold px-4 d-flex align-items-center gap-2"
-                onClick={handleExecuteReturn}
-                disabled={submitting || foundInvoice.status === 'RETURNED'}
+                onClick={mode === 'CANCEL' ? handleExecuteCancel : handleExecuteReturn}
+                disabled={submitting || !canProcess}
                 style={{
-                  backgroundColor: foundInvoice.status === 'RETURNED' ? 'var(--text-muted)' : '#DC2626',
-                  borderColor: foundInvoice.status === 'RETURNED' ? 'var(--border-color)' : '#B91C1C',
+                  backgroundColor: !canProcess ? 'var(--text-muted)' : mode === 'CANCEL' ? '#B91C1C' : '#0F766E',
+                  borderColor: !canProcess ? 'var(--border-color)' : mode === 'CANCEL' ? '#991B1B' : '#0D5F59',
                   height: '32px',
                   fontSize: '12px',
                 }}
@@ -184,10 +221,14 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
                   <span className="spinner-border spinner-border-sm" role="status" />
                 ) : (
                   <>
-                    <i className="bi bi-arrow-counterclockwise"></i>
+                    <i className={`bi ${mode === 'CANCEL' ? 'bi-x-circle' : 'bi-arrow-counterclockwise'}`}></i>
                     <span>
-                      {foundInvoice.status === 'RETURNED'
-                        ? 'Already Returned'
+                      {!canProcess
+                        ? foundInvoice.status === 'CANCELLED'
+                          ? 'Already Cancelled'
+                          : 'Already Returned'
+                        : mode === 'CANCEL'
+                        ? `Cancel Bill (${formatCurrency(foundInvoice.total_amount)})`
                         : `Process Full Return & Refund (${formatCurrency(foundInvoice.total_amount)})`}
                     </span>
                   </>
@@ -253,7 +294,7 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
           {!foundInvoice && recentInvoices.length > 0 && (
             <div>
               <span className="text-secondary small fw-semibold d-block mb-1">
-                Recent Sales (Click to select for return):
+                Recent Bills (Click to select one):
               </span>
               <div className="d-flex flex-wrap gap-1" style={{ maxHeight: '78px', overflowY: 'auto' }}>
                 {recentInvoices.slice(0, 8).map((inv) => (
@@ -269,9 +310,9 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
                   >
                     <span className="fw-bold">{inv.invoice_number}</span>
                     <span className="text-secondary">({formatCurrency(inv.total_amount)})</span>
-                    {inv.status === 'RETURNED' && (
+                    {(inv.status === 'RETURNED' || inv.status === 'CANCELLED') && (
                       <span className="badge bg-danger text-white py-0 px-1" style={{ fontSize: '8.5px' }}>
-                        Returned
+                        {inv.status === 'CANCELLED' ? 'Cancelled' : 'Returned'}
                       </span>
                     )}
                   </button>
@@ -296,7 +337,9 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
                     <span className="fw-bold fs-6" style={{ color: 'var(--text-primary)' }}>
                       Invoice #{foundInvoice.invoice_number}
                     </span>
-                    {foundInvoice.status === 'RETURNED' ? (
+                    {foundInvoice.status === 'CANCELLED' ? (
+                      <span className="badge bg-danger text-white" style={{ fontSize: '11px' }}>CANCELLED</span>
+                    ) : foundInvoice.status === 'RETURNED' ? (
                       <span className="badge bg-danger text-white" style={{ fontSize: '11px' }}>
                         ALREADY RETURNED
                       </span>
@@ -336,7 +379,7 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
               {/* Items Table */}
               <div>
                 <span className="text-secondary small fw-semibold d-block mb-1">
-                  Invoice Items (Restocked upon return):
+                  Invoice Items (restocked when processed):
                 </span>
                 <div
                   className="table-responsive rounded overflow-hidden"
@@ -392,69 +435,50 @@ export function ReturnBillModal({ isOpen, onClose }: ReturnBillModalProps) {
                 </div>
               </div>
 
-              {/* Refund Method & Return Reason Form */}
+              {/* Refund Method & Reason */}
               <div className="row g-2">
-                {/* Refund Method */}
-                <div className="col-12 col-md-6">
-                  <label className="form-label small fw-semibold text-secondary mb-1">
-                    Refund Settlement Method
-                  </label>
-                  <select
-                    className="form-select form-select-sm"
-                    style={{
-                      backgroundColor: 'var(--surface-subtle)',
-                      color: 'var(--text-primary)',
-                      borderColor: 'var(--border-color)',
-                    }}
-                    value={refundMode}
-                    onChange={(e) => setRefundMode(e.target.value as 'CASH' | 'KHATA')}
-                  >
-                    <option value="CASH">Cash Refund (Drawer Cash Out)</option>
-                    {foundInvoice.customer_id && (
-                      <option value="KHATA">Credit Customer Khata (Balance Reversal)</option>
-                    )}
-                  </select>
-                </div>
+                {mode === 'RETURN' ? (
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold text-secondary mb-1">Refund Settlement Method</label>
+                    <select className="form-select form-select-sm" value={refundMode}
+                      onChange={(e) => setRefundMode(e.target.value as 'CASH' | 'KHATA')}
+                      style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--text-primary)', borderColor: 'var(--border-color)' }}>
+                      <option value="CASH">Cash Refund (Drawer Cash Out)</option>
+                      {foundInvoice.customer_id && <option value="KHATA">Credit Customer Khata (Balance Reversal)</option>}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="col-12 col-md-6 d-flex align-items-end">
+                    <div className="alert alert-danger py-2 px-3 w-100 mb-0" style={{ fontSize: '11px' }}>
+                      Cancelling fully reverses this bill. Use it for mistakes, not for customer returns.
+                    </div>
+                  </div>
+                )}
 
-                {/* Return Reason */}
                 <div className="col-12 col-md-6">
                   <label className="form-label small fw-semibold text-secondary mb-1">
-                    Reason for Return
+                    {mode === 'CANCEL' ? 'Reason for Cancellation' : 'Reason for Return'}
                   </label>
-                  <select
-                    className="form-select form-select-sm"
-                    style={{
-                      backgroundColor: 'var(--surface-subtle)',
-                      color: 'var(--text-primary)',
-                      borderColor: 'var(--border-color)',
-                    }}
-                    value={returnReason}
-                    onChange={(e) => setReturnReason(e.target.value)}
-                  >
-                    <option value="Customer Change of Mind / Unused">Customer Change of Mind / Unused</option>
-                    <option value="Doctor Changed Prescription">Doctor Changed Prescription</option>
-                    <option value="Wrong Medicine Dispensed">Wrong Medicine Dispensed</option>
-                    <option value="Damaged Packaging / Broken Seal">Damaged Packaging / Broken Seal</option>
-                    <option value="Patient Recovered / Excess Stock">Patient Recovered / Excess Stock</option>
+                  <select className="form-select form-select-sm" value={returnReason} onChange={(e) => setReturnReason(e.target.value)}
+                    style={{ backgroundColor: 'var(--surface-subtle)', color: 'var(--text-primary)', borderColor: 'var(--border-color)' }}>
+                    {(mode === 'CANCEL'
+                      ? ['Bill entered by mistake', 'Duplicate bill', 'Customer did not buy', 'Price or item correction']
+                      : ['Customer Change of Mind / Unused', 'Doctor Changed Prescription', 'Wrong Medicine Dispensed',
+                         'Damaged Packaging / Broken Seal', 'Patient Recovered / Excess Stock']
+                    ).map((reason) => <option key={reason} value={reason}>{reason}</option>)}
                   </select>
                 </div>
               </div>
 
-              {/* Safety Policy Alert */}
-              <div
-                className="p-2 rounded d-flex align-items-center gap-2"
-                style={{
-                  backgroundColor: 'rgba(245, 158, 11, 0.08)',
-                  border: '1px solid rgba(245, 158, 11, 0.25)',
-                  fontSize: '11px',
-                  color: 'var(--text-secondary)',
-                }}
-              >
-                <i className="bi bi-info-circle-fill text-warning fs-6"></i>
-                <span>
-                  <strong>DRAP Return Policy Advisory:</strong> Ensure returned medicines are in original undamaged blister packaging. Cold-chain items (Insulin, Vaccines) cannot be restocked once taken out of the pharmacy.
-                </span>
-              </div>
+              {mode === 'RETURN' && (
+                <div className="p-2 rounded d-flex align-items-center gap-2"
+                  style={{ backgroundColor: 'rgba(245, 158, 11, 0.08)', border: '1px solid rgba(245, 158, 11, 0.25)', fontSize: '11px', color: 'var(--text-secondary)' }}>
+                  <i className="bi bi-info-circle-fill text-warning fs-6"></i>
+                  <span>
+                    <strong>DRAP Return Policy Advisory:</strong> Ensure returned medicines are in original undamaged blister packaging. Cold-chain items (Insulin, Vaccines) cannot be restocked once taken out of the pharmacy.
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </div>

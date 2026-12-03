@@ -51,6 +51,7 @@ public:
     json getInvoices(int limit = 50, int offset = 0, const std::string& date = "");
     json getInvoiceById(int id);
     json returnInvoice(int invoiceId, const std::string& reason, const std::string& refundMode = "CASH");
+    json cancelInvoice(int invoiceId, const std::string& reason);
 
     // Parked / Suspended Bills
     json parkInvoice(const json& cartData);

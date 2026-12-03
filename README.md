@@ -28,6 +28,7 @@ A production-ready, ultra-fast Pharmacy Management Application combining a high-
 - **Safety Lock Guardrail**: Expired medicines are strictly barred from being billed.
 - **Bill Parking / Holding**: Suspend an active customer cart (`F7`), serve the next customer, and resume (`Parked Bills`, `F8`) at any time without data loss.
 - **Sales Return & Restocking**: Full return against invoice number, restocking batches, and refund daybook accounting.
+- **Invoice Cancellation**: Cancel a mistaken bill with full reversal of stock, cash and khata. Returned or cancelled bills cannot be processed twice.
 - **Inline Payment Modes**: Cash, Online and Credit (Khata) are selected directly from the POS right-side panel — no separate payment dialog.
 - **Thermal Receipt Printing**: Printable 80mm ESC/POS thermal receipt with pharmacy branding, drug license number, and Khata balance summary.
 
