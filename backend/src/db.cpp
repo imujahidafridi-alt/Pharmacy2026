@@ -232,6 +232,10 @@ bool Database::createTables() {
             strip_sale_price REAL DEFAULT 0.0,
             box_sale_price REAL DEFAULT 0.0,
             min_stock_alert INTEGER DEFAULT 10,
+            track_batches INTEGER DEFAULT 1,
+            track_expiry INTEGER DEFAULT 1,
+            expiry_warning_days INTEGER DEFAULT 90,
+            expiry_critical_days INTEGER DEFAULT 30,
             is_prescription_required INTEGER DEFAULT 0,
             is_active INTEGER DEFAULT 1,
             discount_rule INTEGER DEFAULT 0,
@@ -453,6 +457,10 @@ bool Database::createTables() {
     execute("ALTER TABLE medicines ADD COLUMN is_active INTEGER DEFAULT 1;");
     execute("ALTER TABLE medicines ADD COLUMN discount_rule INTEGER DEFAULT 0;");
     execute("ALTER TABLE medicines ADD COLUMN discount_pct REAL DEFAULT 0.0;");
+    execute("ALTER TABLE medicines ADD COLUMN track_batches INTEGER DEFAULT 1;");
+    execute("ALTER TABLE medicines ADD COLUMN track_expiry INTEGER DEFAULT 1;");
+    execute("ALTER TABLE medicines ADD COLUMN expiry_warning_days INTEGER DEFAULT 90;");
+    execute("ALTER TABLE medicines ADD COLUMN expiry_critical_days INTEGER DEFAULT 30;");
     execute("ALTER TABLE daybook ADD COLUMN session_id INTEGER;");
 
     // Drop legacy invoice metadata columns (doctor name / invoice notes)
@@ -584,6 +592,13 @@ int64_t Database::createMedicine(const json& m) {
     double boxPrice = salePrice * packSize;
     std::string unitType = m.value("unit_type", "Unit");
     int minStock = m.value("min_stock_alert", 10);
+    int trackBatches = m.value("track_batches", 1) ? 1 : 0;
+    int trackExpiry = m.value("track_expiry", 1) ? 1 : 0;
+    int warningDays = m.value("expiry_warning_days", 90);
+    int criticalDays = m.value("expiry_critical_days", 30);
+    if (warningDays < 1) warningDays = 90;
+    if (criticalDays < 1) criticalDays = 30;
+    if (criticalDays > warningDays) criticalDays = warningDays;
     int isRx = m.value("is_prescription_required", 0);
     int isActive = m.value("is_active", 1);
     int discountRule = m.value("discount_rule", 0);
@@ -606,8 +621,9 @@ int64_t Database::createMedicine(const json& m) {
             code, name, generic_name, category, manufacturer, brand, rack_location, barcode,
             dosage_form, pack_size, unit_type, pieces_per_strip, strips_per_box,
             cost_price, mrp, sale_price, strip_sale_price, box_sale_price,
-            min_stock_alert, is_prescription_required, is_active, discount_rule, discount_pct
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            min_stock_alert, track_batches, track_expiry, expiry_warning_days, expiry_critical_days,
+            is_prescription_required, is_active, discount_rule, discount_pct
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
     )";
     sqlite3_stmt* stmt;
     if (sqlite3_prepare_v2(db, sql, -1, &stmt, nullptr) != SQLITE_OK) return -1;
@@ -631,10 +647,14 @@ int64_t Database::createMedicine(const json& m) {
     sqlite3_bind_double(stmt, 17, stripPrice);
     sqlite3_bind_double(stmt, 18, boxPrice);
     sqlite3_bind_int(stmt, 19, minStock);
-    sqlite3_bind_int(stmt, 20, isRx);
-    sqlite3_bind_int(stmt, 21, isActive);
-    sqlite3_bind_int(stmt, 22, discountRule);
-    sqlite3_bind_double(stmt, 23, discountPct);
+    sqlite3_bind_int(stmt, 20, trackBatches);
+    sqlite3_bind_int(stmt, 21, trackExpiry);
+    sqlite3_bind_int(stmt, 22, warningDays);
+    sqlite3_bind_int(stmt, 23, criticalDays);
+    sqlite3_bind_int(stmt, 24, isRx);
+    sqlite3_bind_int(stmt, 25, isActive);
+    sqlite3_bind_int(stmt, 26, discountRule);
+    sqlite3_bind_double(stmt, 27, discountPct);
 
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -710,6 +730,13 @@ bool Database::updateMedicine(int id, const json& m) {
     double boxPrice = salePrice * packSize;
     std::string unitType = m.value("unit_type", "Unit");
     int minStock = m.value("min_stock_alert", 10);
+    int trackBatches = m.value("track_batches", 1) ? 1 : 0;
+    int trackExpiry = m.value("track_expiry", 1) ? 1 : 0;
+    int warningDays = m.value("expiry_warning_days", 90);
+    int criticalDays = m.value("expiry_critical_days", 30);
+    if (warningDays < 1) warningDays = 90;
+    if (criticalDays < 1) criticalDays = 30;
+    if (criticalDays > warningDays) criticalDays = warningDays;
     int isRx = m.value("is_prescription_required", 0);
     int isActive = m.value("is_active", 1);
     int discountRule = m.value("discount_rule", 0);
@@ -720,8 +747,9 @@ bool Database::updateMedicine(int id, const json& m) {
             code=?, name=?, generic_name=?, category=?, manufacturer=?, brand=?,
             rack_location=?, barcode=?, dosage_form=?, pack_size=?, unit_type=?,
             pieces_per_strip=?, strips_per_box=?, cost_price=?, mrp=?, sale_price=?,
-            strip_sale_price=?, box_sale_price=?, min_stock_alert=?, is_prescription_required=?,
-            is_active=?, discount_rule=?, discount_pct=?
+            strip_sale_price=?, box_sale_price=?, min_stock_alert=?,
+            track_batches=?, track_expiry=?, expiry_warning_days=?, expiry_critical_days=?,
+            is_prescription_required=?, is_active=?, discount_rule=?, discount_pct=?
         WHERE id=?;
     )";
     sqlite3_stmt* stmt;
@@ -746,11 +774,15 @@ bool Database::updateMedicine(int id, const json& m) {
     sqlite3_bind_double(stmt, 17, stripPrice);
     sqlite3_bind_double(stmt, 18, boxPrice);
     sqlite3_bind_int(stmt, 19, minStock);
-    sqlite3_bind_int(stmt, 20, isRx);
-    sqlite3_bind_int(stmt, 21, isActive);
-    sqlite3_bind_int(stmt, 22, discountRule);
-    sqlite3_bind_double(stmt, 23, discountPct);
-    sqlite3_bind_int(stmt, 24, id);
+    sqlite3_bind_int(stmt, 20, trackBatches);
+    sqlite3_bind_int(stmt, 21, trackExpiry);
+    sqlite3_bind_int(stmt, 22, warningDays);
+    sqlite3_bind_int(stmt, 23, criticalDays);
+    sqlite3_bind_int(stmt, 24, isRx);
+    sqlite3_bind_int(stmt, 25, isActive);
+    sqlite3_bind_int(stmt, 26, discountRule);
+    sqlite3_bind_double(stmt, 27, discountPct);
+    sqlite3_bind_int(stmt, 28, id);
 
     int rc = sqlite3_step(stmt);
     sqlite3_finalize(stmt);
@@ -818,7 +850,8 @@ json Database::adjustStock(int medicineId, int batchId, int delta, const std::st
 json Database::getBatches(int medicineId) {
     std::lock_guard<std::mutex> lock(dbMutex);
     std::string sql = R"(
-        SELECT b.*, m.name as medicine_name, m.generic_name, m.pack_size, m.unit_type
+        SELECT b.*, m.name as medicine_name, m.generic_name, m.pack_size, m.unit_type,
+               m.track_batches, m.track_expiry, m.expiry_warning_days, m.expiry_critical_days
         FROM batches b
         JOIN medicines m ON b.medicine_id = m.id
     )";
@@ -832,9 +865,12 @@ json Database::getBatches(int medicineId) {
         std::string exp = b.value("expiry_date", "");
         int days = Utils::daysUntilExpiry(exp);
         b["days_until_expiry"] = days;
-        if (days <= 0) b["expiry_status"] = "expired";
-        else if (days <= 30) b["expiry_status"] = "critical";
-        else if (days <= 90) b["expiry_status"] = "warning";
+        if (!b.value("track_expiry", 1)) {
+            b["expiry_status"] = "not-tracked";
+            b["days_until_expiry"] = 9999;
+        } else if (days <= 0) b["expiry_status"] = "expired";
+        else if (days <= b.value("expiry_critical_days", 30)) b["expiry_status"] = "critical";
+        else if (days <= b.value("expiry_warning_days", 90)) b["expiry_status"] = "warning";
         else b["expiry_status"] = "healthy";
     }
     return batches;
@@ -916,10 +952,11 @@ bool Database::deleteBatch(int id) {
 json Database::getExpiryWatchlist(int daysThreshold) {
     std::lock_guard<std::mutex> lock(dbMutex);
     std::string sql = R"(
-        SELECT b.*, m.name as medicine_name, m.generic_name, m.category, m.rack_location, m.pack_size, m.unit_type
+        SELECT b.*, m.name as medicine_name, m.generic_name, m.category, m.rack_location, m.pack_size, m.unit_type,
+               m.track_batches, m.track_expiry, m.expiry_warning_days, m.expiry_critical_days
         FROM batches b
         JOIN medicines m ON b.medicine_id = m.id
-        WHERE b.quantity > 0
+        WHERE b.quantity > 0 AND COALESCE(m.track_expiry, 1) = 1
         ORDER BY b.expiry_date ASC;
     )";
     json rows = query(sql);
@@ -932,10 +969,10 @@ json Database::getExpiryWatchlist(int daysThreshold) {
         if (days <= 0) {
             row["expiry_status"] = "expired";
             result.push_back(row);
-        } else if (days <= 30) {
+        } else if (days <= row.value("expiry_critical_days", 30)) {
             row["expiry_status"] = "critical";
             result.push_back(row);
-        } else if (days <= daysThreshold) {
+        } else if (days <= row.value("expiry_warning_days", daysThreshold)) {
             row["expiry_status"] = "warning";
             result.push_back(row);
         }
@@ -1031,8 +1068,10 @@ json Database::createInvoice(const json& inv) {
             expiry = fefoRes[0].value("expiry_date", "");
         }
 
-        // Verify batch stock and expiry lock
-        std::string chkSql = "SELECT quantity, expiry_date, is_quarantined FROM batches WHERE id = " + std::to_string(batchId);
+        // Verify batch stock, then apply the product's own expiry rule
+        std::string chkSql = "SELECT b.quantity, b.expiry_date, b.is_quarantined, "
+                             "COALESCE(m.track_batches,1) AS track_batches, COALESCE(m.track_expiry,1) AS track_expiry "
+                             "FROM batches b JOIN medicines m ON b.medicine_id = m.id WHERE b.id = " + std::to_string(batchId);
         json chkRes = query(chkSql);
         if (chkRes.empty()) {
             rollback();
@@ -1042,7 +1081,7 @@ json Database::createInvoice(const json& inv) {
         std::string expDate = chkRes[0]["expiry_date"].get<std::string>();
         int days = Utils::daysUntilExpiry(expDate);
 
-        if (days <= 0) {
+        if (chkRes[0].value("track_expiry", 1) && days <= 0) {
             rollback();
             return {{"error", "Safety Lock: Cannot bill expired medicine (" + medName + ", Exp: " + expDate + ")"}};
         }

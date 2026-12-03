@@ -19,6 +19,10 @@ export interface Medicine {
   strip_sale_price?: number;
   box_sale_price?: number;
   min_stock_alert?: number;
+  track_batches?: number | boolean;
+  track_expiry?: number | boolean;
+  expiry_warning_days?: number;
+  expiry_critical_days?: number;
   is_prescription_required?: number | boolean;
   is_active?: number | boolean;
   discount_rule?: number;
@@ -51,7 +55,11 @@ export interface Batch {
   pack_size?: number;
   unit_type?: string;
   days_until_expiry?: number;
-  expiry_status?: 'expired' | 'critical' | 'warning' | 'healthy';
+  expiry_status?: 'expired' | 'critical' | 'warning' | 'healthy' | 'not-tracked';
+  track_batches?: number | boolean;
+  track_expiry?: number | boolean;
+  expiry_warning_days?: number;
+  expiry_critical_days?: number;
   is_quarantined?: number | boolean;
   created_at?: string;
 }

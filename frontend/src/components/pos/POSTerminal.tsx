@@ -254,17 +254,24 @@ export function POSTerminal() {
   const handleSelectItem = async (medicine: Medicine, parsedCmd?: ParsedSearchCommand) => {
     try {
       const batches = await api.getBatches(medicine.id);
+      const tracksExpiry = medicine.track_expiry !== false && medicine.track_expiry !== 0;
       const validBatches = (batches || []).filter(
-        (b) => b.quantity > 0 && b.expiry_status !== 'expired'
+        (b) => b.quantity > 0 && (!tracksExpiry || b.expiry_status !== 'expired')
       );
 
       if (validBatches.length === 0) {
         playFeedback('error');
-        toast.error(`No valid non-expired stock available for ${medicine.name}!`);
+        toast.error(tracksExpiry
+          ? `No valid non-expired stock available for ${medicine.name}!`
+          : `No stock available for ${medicine.name}!`);
         return;
       }
 
-      validBatches.sort((a, b) => new Date(a.expiry_date).getTime() - new Date(b.expiry_date).getTime());
+      validBatches.sort((a, b) =>
+        tracksExpiry
+          ? new Date(a.expiry_date).getTime() - new Date(b.expiry_date).getTime()
+          : a.id - b.id
+      );
       const nearestBatch = validBatches[0];
 
       const packSize = medicine.pack_size || 1;

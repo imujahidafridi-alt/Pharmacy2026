@@ -45,6 +45,7 @@ A production-ready, ultra-fast Pharmacy Management Application combining a high-
   - Outflow payouts (Cash, Bank, Cheque) with ledger debits.
 
 ### 4. Three-Tier Expiry Watchlist & Quality Control
+- Per-product batch and expiry rules: each item can require batch numbers, require expiry dates, and set its own critical/warning alert days. Items with expiry tracking off are excluded from alerts and expiry blocking.
 - 🟥 **Expired ($\le 0$ days)**: Hard locked. Quarantine status.
 - 🟧 **Critical Near-Expiry ($1 - 30$ days)**: High alert banner with remaining day count.
 - 🟨 **Warning Near-Expiry ($31 - 90$ days)**: Clearance prioritization.

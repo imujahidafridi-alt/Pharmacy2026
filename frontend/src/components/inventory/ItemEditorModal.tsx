@@ -38,6 +38,10 @@ export function ItemEditorModal({
   const [mrpStr, setMrpStr] = useState('0.00');
   const [salePriceStr, setSalePriceStr] = useState('0.00');
   const [minStockStr, setMinStockStr] = useState('10');
+  const [trackBatches, setTrackBatches] = useState(true);
+  const [trackExpiry, setTrackExpiry] = useState(true);
+  const [warningDaysStr, setWarningDaysStr] = useState('90');
+  const [criticalDaysStr, setCriticalDaysStr] = useState('30');
   const [isRx, setIsRx] = useState(false);
   const [saleAutoFilled, setSaleAutoFilled] = useState(false);
 
@@ -65,6 +69,10 @@ export function ItemEditorModal({
       setMrpStr(mrp > 0 ? mrp.toFixed(2) : '0.00');
       setSalePriceStr(sale > 0 ? sale.toFixed(2) : '0.00');
       setMinStockStr(String(med.min_stock_alert ?? 10));
+      setTrackBatches(med.track_batches === undefined ? true : !!med.track_batches);
+      setTrackExpiry(med.track_expiry === undefined ? true : !!med.track_expiry);
+      setWarningDaysStr(String(med.expiry_warning_days ?? 90));
+      setCriticalDaysStr(String(med.expiry_critical_days ?? 30));
       setStockRows([newStockRow()]);
       setIsRx(!!med.is_prescription_required);
     } else {
@@ -81,6 +89,10 @@ export function ItemEditorModal({
       setMrpStr('0.00');
       setSalePriceStr('0.00');
       setMinStockStr('10');
+      setTrackBatches(true);
+      setTrackExpiry(true);
+      setWarningDaysStr('90');
+      setCriticalDaysStr('30');
       setIsRx(false);
     }
     setSaleAutoFilled(false);
@@ -182,6 +194,10 @@ export function ItemEditorModal({
         strip_sale_price: saleVal,
         box_sale_price: Number((saleVal * packVal).toFixed(2)),
         min_stock_alert: alertVal,
+        track_batches: trackBatches ? 1 : 0,
+        track_expiry: trackExpiry ? 1 : 0,
+        expiry_warning_days: parseInt(warningDaysStr, 10) || 90,
+        expiry_critical_days: parseInt(criticalDaysStr, 10) || 30,
         is_prescription_required: isRx ? 1 : 0,
         is_active: 1,
         initial_stock: initialStock,
@@ -443,7 +459,40 @@ export function ItemEditorModal({
               </div>
             )}
 
-            <div className="row g-2 mt-2 align-items-end">
+            <hr className="my-2" />
+            <div className="small fw-bold text-uppercase mb-2" style={{ color: 'var(--brand-teal)', fontSize: '10.5px' }}>
+              Batch &amp; Expiry Rules
+            </div>
+            <div className="d-flex flex-wrap gap-3 mb-2" style={{ fontSize: '11px' }}>
+              <div className="form-check form-switch">
+                <input className="form-check-input" type="checkbox" id="trackBatchesSwitch" checked={trackBatches}
+                  onChange={(e) => setTrackBatches(e.target.checked)} />
+                <label className="form-check-label fw-semibold" htmlFor="trackBatchesSwitch">Track batch numbers</label>
+              </div>
+              <div className="form-check form-switch">
+                <input className="form-check-input" type="checkbox" id="trackExpirySwitch" checked={trackExpiry}
+                  onChange={(e) => setTrackExpiry(e.target.checked)} />
+                <label className="form-check-label fw-semibold" htmlFor="trackExpirySwitch">Track expiry dates</label>
+              </div>
+            </div>
+            {trackExpiry ? (
+              <div className="row g-2 mb-2">
+                <div className="col-6">
+                  <label className="form-label small fw-semibold mb-1" style={{ fontSize: '10px' }}>Critical alert (days)</label>
+                  {textInput(criticalDaysStr, (v) => setCriticalDaysStr(v.replace(/[^0-9]/g, '')), '30', 80, { inputMode: 'numeric' })}
+                </div>
+                <div className="col-6">
+                  <label className="form-label small fw-semibold mb-1" style={{ fontSize: '10px' }}>Warning alert (days)</label>
+                  {textInput(warningDaysStr, (v) => setWarningDaysStr(v.replace(/[^0-9]/g, '')), '90', 80, { inputMode: 'numeric' })}
+                </div>
+              </div>
+            ) : (
+              <div className="alert alert-light py-2 px-3 mb-2" style={{ fontSize: '10.5px' }}>
+                Expiry is off for this item — it will not appear in the expiry watchlist and expired-date blocking is skipped.
+              </div>
+            )}
+
+            <div className="row g-2 mt-1 align-items-end">
               <div className="col-4">
                 <label className="form-label small fw-semibold mb-1">Low Stock Alert</label>
                 <div className="d-flex align-items-center gap-2">
